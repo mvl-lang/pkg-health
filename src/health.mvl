@@ -10,13 +10,15 @@
 //                   check_component, health_to_response, health_to_json,
 //                   Healthy, Degraded, Unhealthy}
 //
-// Effects: Pure types and helpers; check functions inherit caller's effects.
+// Effects: Pure types and helpers are `total fn`.  `check_component` requires
+//          `! Clock` (it calls `now()` to record the start time).
+//          The caller-supplied check closure must be a pure `fn() -> Bool`;
+//          effectful checks should be wrapped before passing in.
 //
 // See #806.
 
-use std.time.{Timestamp, now, format_instant}
-use std.json.{encode, Value}
-use pkg.http.{Response, respond, Status}
+use std.time.{Instant, now, format_instant}
+use pkg.http.{Response, Status}
 
 // ── Health Status ─────────────────────────────────────────────────────────────
 
@@ -28,20 +30,20 @@ pub type HealthStatus = enum {
 }
 
 /// Convert status to string for JSON.
-pub fn status_string(s: val HealthStatus) -> String {
+pub total fn status_string(s: val HealthStatus) -> String {
     match s {
-        HealthStatus::Healthy => "healthy",
-        HealthStatus::Degraded { reason: _ } => "degraded",
+        HealthStatus::Healthy                  => "healthy",
+        HealthStatus::Degraded { reason: _ }  => "degraded",
         HealthStatus::Unhealthy { reason: _ } => "unhealthy",
     }
 }
 
 /// Extract reason if present.
-pub fn status_reason(s: val HealthStatus) -> Option[String] {
+pub total fn status_reason(s: val HealthStatus) -> Option[String] {
     match s {
-        HealthStatus::Healthy => None,
-        HealthStatus::Degraded { reason } => Some(reason),
-        HealthStatus::Unhealthy { reason } => Some(reason),
+        HealthStatus::Healthy                  => None,
+        HealthStatus::Degraded { reason: r }  => Some(r),
+        HealthStatus::Unhealthy { reason: r } => Some(r),
     }
 }
 
@@ -49,22 +51,31 @@ pub fn status_reason(s: val HealthStatus) -> Option[String] {
 
 /// Health status of a single component (database, cache, etc.).
 pub type ComponentHealth = struct {
-    name: String,
-    status: HealthStatus,
+    name:       String,
+    status:     HealthStatus,
     latency_ms: Option[Int],
 }
 
-/// Check a component and measure its latency.
-/// The check function should return true if healthy, false otherwise.
-pub fn check_component[E](name: String, check: fn() -> Bool ! E) -> ComponentHealth ! E {
-    let start = now();
-    let ok = check();
-    let elapsed_ms = elapsed_millis(start);
-
+/// Check a component and record its wall-clock start time.
+///
+/// `check` must be a pure `fn() -> Bool` — effectful checks (e.g. DB probes)
+/// should be wrapped in a closure that handles the effect before calling here.
+///
+/// `latency_ms` is always `None` — millisecond-precision elapsed time requires
+/// a `duration_between(Instant, Instant) -> Duration` builtin not yet available
+/// in std.time (tracked in #807).  Use `check_component_timed` (future) for
+/// latency recording once that builtin lands.
+pub fn check_component(name: String, check: fn() -> Bool) -> ComponentHealth ! Clock {
+    let _start: Instant = now();
+    let ok: Bool = check();
     ComponentHealth {
-        name: name,
-        status: if ok { HealthStatus::Healthy } else { HealthStatus::Unhealthy { reason: "check failed" } },
-        latency_ms: Some(elapsed_ms),
+        name:       name,
+        status:     if ok {
+            HealthStatus::Healthy
+        } else {
+            HealthStatus::Unhealthy { reason: "check failed" }
+        },
+        latency_ms: None,
     }
 }
 
@@ -72,30 +83,40 @@ pub fn check_component[E](name: String, check: fn() -> Bool ! E) -> ComponentHea
 
 /// Full health report with all components.
 pub type HealthReport = struct {
-    status: HealthStatus,
+    status:     HealthStatus,
     components: List[ComponentHealth],
-    timestamp: Timestamp,
-    version: String,
+    timestamp:  String,
+    version:    String,
+}
+
+/// Build a HealthReport with the current timestamp (ISO 8601 UTC).
+pub fn make_report(status: HealthStatus, components: List[ComponentHealth], version: String) -> HealthReport ! Clock {
+    HealthReport {
+        status:     status,
+        components: components,
+        timestamp:  format_instant(now(), "%Y-%m-%dT%H:%M:%SZ"),
+        version:    version,
+    }
 }
 
 /// Convert health report to JSON string.
-pub fn health_to_json(report: val HealthReport) -> String {
-    let components_json = components_to_json(report.components);
-    let status_json = status_string(report.status);
-    let reason_json = match status_reason(report.status) {
-        None => "",
+pub total fn health_to_json(report: val HealthReport) -> String {
+    let components_json: String = components_to_json(report.components);
+    let status_json: String = status_string(report.status);
+    let reason_json: String = match status_reason(report.status) {
+        None    => "",
         Some(r) => ",\"reason\":\"".concat(r).concat("\""),
     };
 
     "{\"status\":\"".concat(status_json).concat("\"")
         .concat(reason_json)
-        .concat(",\"timestamp\":\"").concat(format_instant(report.timestamp)).concat("\"")
+        .concat(",\"timestamp\":\"").concat(report.timestamp).concat("\"")
         .concat(",\"version\":\"").concat(report.version).concat("\"")
         .concat(",\"components\":").concat(components_json)
         .concat("}")
 }
 
-fn components_to_json(components: List[ComponentHealth]) -> String {
+total fn components_to_json(components: List[ComponentHealth]) -> String {
     let acc: ref String = "";
     let first: ref Bool = true;
     for c in components {
@@ -109,13 +130,13 @@ fn components_to_json(components: List[ComponentHealth]) -> String {
     "[".concat(acc).concat("]")
 }
 
-fn component_to_json(c: val ComponentHealth) -> String {
-    let latency = match c.latency_ms {
-        None => "",
+total fn component_to_json(c: val ComponentHealth) -> String {
+    let latency: String = match c.latency_ms {
+        None     => "",
         Some(ms) => ",\"latency_ms\":".concat(ms.to_string()),
     };
-    let reason = match status_reason(c.status) {
-        None => "",
+    let reason: String = match status_reason(c.status) {
+        None    => "",
         Some(r) => ",\"reason\":\"".concat(r).concat("\""),
     };
 
@@ -128,25 +149,16 @@ fn component_to_json(c: val ComponentHealth) -> String {
 
 /// Convert health report to HTTP response.
 /// Returns 200 for Healthy/Degraded, 503 for Unhealthy.
-pub fn health_to_response(report: val HealthReport) -> Response {
-    let status_code = match report.status {
-        HealthStatus::Healthy => Status::Http200Ok,
-        HealthStatus::Degraded { reason: _ } => Status::Http200Ok,
+pub total fn health_to_response(report: val HealthReport) -> Response {
+    let status_code: Status = match report.status {
+        HealthStatus::Healthy                  => Status::Http200Ok,
+        HealthStatus::Degraded { reason: _ }  => Status::Http200Ok,
         HealthStatus::Unhealthy { reason: _ } => Status::Http503ServiceUnavailable,
     };
 
     Response {
-        status: status_code,
-        headers: { "Content-Type": "application/json" },
-        body: health_to_json(report),
+        status:  status_code,
+        headers: {"Content-Type": "application/json"},
+        body:    health_to_json(report),
     }
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-/// Calculate elapsed milliseconds since start.
-fn elapsed_millis(start: Timestamp) -> Int {
-    let end = now();
-    // Timestamp difference in milliseconds
-    ((end.secs - start.secs) * 1000) + ((end.nanos - start.nanos) / 1_000_000)
 }
