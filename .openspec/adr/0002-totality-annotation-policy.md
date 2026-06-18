@@ -20,30 +20,32 @@ Rationale mirrors pkg-http ADR-0002:
 | `status_string` | `total fn` | Exhaustive `match`, all branches return a literal |
 | `status_reason` | `total fn` | Exhaustive `match`, all branches return `Option` |
 | `health_to_json` | `total fn` | Calls only `total fn` helpers |
-| `components_to_json` | `total fn` | `for` loop over a finite list with `decreases` |
+| `components_to_json` | `total fn` | `for` loop over a finite list — bounded by list length |
 | `component_to_json` | `total fn` | Calls only `total fn` helpers |
 | `health_to_response` | `total fn` | Exhaustive `match`, calls `health_to_json` |
-| `check_component` | `fn` | Calls a caller-supplied `fn() -> Bool ! E`; callee totality is unknown |
-| `elapsed_millis` | `fn` | Calls `now()`, an effectful function; declared without effect annotation |
+| `check_component` | `total fn ! Clock` | Calls `now()` and a pure `fn() -> Bool`; terminates because no loops |
+| `make_report` | `total fn ! Clock` | Calls `now()` and `format_instant()`; terminates because no loops |
 
-## `decreases` on `for` loops
+## `for` loops over finite lists
 
-MVL requires an explicit `decreases` expression on any loop inside a `total fn` to make termination machine-verifiable. For a `for c in components` loop, the bound is `components.len()` — the list shrinks by one element per iteration.
+MVL's `for c in list` loop is bounded by the list length — the compiler considers it total without a `decreases` annotation (unlike `while` loops which always require `decreases`). `components_to_json` is therefore `total fn` without any additional annotation beyond the keyword itself.
+
+## Effects are orthogonal to totality
+
+`check_component` and `make_report` call `now()` which requires `! Clock`. This does not prevent `total fn`: effects describe which side-channels are touched, not whether the function terminates. Both functions terminate unconditionally (straight-line code, no loops), so they carry `total fn` with `! Clock` in their signature:
 
 ```mvl
-total fn components_to_json(components: List[ComponentHealth]) -> String {
-    ...
-    for c in components decreases components.len() {
-        ...
-    }
+pub total fn check_component(name: String, check: fn() -> Bool) -> ComponentHealth ! Clock {
     ...
 }
 ```
 
-## What legitimately stays as `fn` in pkg-health
+The `check` parameter is `fn() -> Bool` (pure, no effects). Effectful probes must be wrapped by the caller before passing in.
 
-- `check_component` — the generic `check: fn() -> Bool ! E` parameter may itself be a `partial fn`; the caller decides.
-- `elapsed_millis` — calls `now()` which carries a time-read effect; totality annotation requires the effect to be declared in the signature. This is a pending clean-up item (#TBD).
+## What is not applicable in pkg-health
+
+- No `partial fn` in the final implementation — all functions terminate.
+- No unbounded loops — only `for` loops over concrete lists.
 
 ## Consequences
 

@@ -9,17 +9,33 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.2.0] - 2026-06-18
 
+### Added
+
+- `make_report` — convenience constructor that stamps a `HealthReport` with the
+  current UTC timestamp via `format_instant`; requires `! Clock`.
+- `src/health_test.mvl` — 21 unit tests covering `status_string`, `status_reason`,
+  `component_to_json`, `components_to_json`, `health_to_json`, and `health_to_response`.
+- `Makefile` with `check`, `test`, `coverage`, `prove`, `assurance`, `version`, and
+  `clean` targets (mirrors pkg-http convention).
+- `.openspec/adr/` with two ADRs documenting the health-check model design and the
+  totality annotation policy adopted for this package.
+
 ### Changed
 
-- Graduated `status_string`, `status_reason`, `component_to_json`, `health_to_json`,
-  and `health_to_response` from implicit-total `fn` to explicit `total fn`, eliminating
-  all implicit totality (`total*`) in the assurance report.
-- Added `decreases` annotation to the `for` loop in `components_to_json`, making
-  termination explicit and machine-verifiable.
-- Added `Makefile` with `check`, `test`, `coverage`, `prove`, `assurance`, `version`,
-  and `clean` targets (mirrors pkg-http convention).
-- Added `.openspec/adr/` with two ADRs documenting the health-check model design and
-  the totality annotation policy adopted for this package.
+- Graduated all 8 functions to explicit `total fn`, eliminating all implicit totality
+  (`total*`) in the assurance report (`make assurance` now reports `8 explicit, 0 implicit`).
+- Fixed pre-existing syntax errors throughout `health.mvl`: added required type
+  annotations on `let` bindings, corrected struct field binding patterns in `match`
+  arms (`{ reason }` → `{ reason: r }`), and fixed `Timestamp` → `Instant` type
+  (the correct `std.time` type).
+- Replaced non-existent `elapsed_millis` helper (used `.secs`/`.nanos` on an opaque
+  `Instant` — `Instant` is `struct {}` with no public fields) with a documented
+  `latency_ms: None` placeholder. Full millisecond latency requires a future
+  `duration_between` builtin (tracked in #807).
+- `HealthReport.timestamp` changed from `Timestamp` (undefined) to `String`
+  (pre-formatted ISO 8601 UTC via `format_instant`).
+- Declared `[dependencies]` in `mvl.toml` and ran `mvl add` to install the
+  `pkg-http` dependency needed for `Response` and `Status` types.
 
 ---
 

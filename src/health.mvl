@@ -65,7 +65,7 @@ pub type ComponentHealth = struct {
 /// a `duration_between(Instant, Instant) -> Duration` builtin not yet available
 /// in std.time (tracked in #807).  Use `check_component_timed` (future) for
 /// latency recording once that builtin lands.
-pub fn check_component(name: String, check: fn() -> Bool) -> ComponentHealth ! Clock {
+pub total fn check_component(name: String, check: fn() -> Bool) -> ComponentHealth ! Clock {
     let _start: Instant = now();
     let ok: Bool = check();
     ComponentHealth {
@@ -90,7 +90,7 @@ pub type HealthReport = struct {
 }
 
 /// Build a HealthReport with the current timestamp (ISO 8601 UTC).
-pub fn make_report(status: HealthStatus, components: List[ComponentHealth], version: String) -> HealthReport ! Clock {
+pub total fn make_report(status: HealthStatus, components: List[ComponentHealth], version: String) -> HealthReport ! Clock {
     HealthReport {
         status:     status,
         components: components,
