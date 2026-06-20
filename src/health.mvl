@@ -16,12 +16,11 @@
 //          effectful checks should be wrapped before passing in.
 //
 // See #806.
-
 use std.time.{Instant, now, format_instant}
-use pkg.http.{Response, Status}
 
-// ── Health Status ─────────────────────────────────────────────────────────────
+use pkg.http.{Response, HttpStatus}
 
+// ── Health HttpStatus ─────────────────────────────────────────────────────────────
 /// Overall or component health status.
 pub type HealthStatus = enum {
     Healthy,
@@ -32,8 +31,8 @@ pub type HealthStatus = enum {
 /// Convert status to string for JSON.
 pub total fn status_string(s: val HealthStatus) -> String {
     match s {
-        HealthStatus::Healthy                  => "healthy",
-        HealthStatus::Degraded { reason: _ }  => "degraded",
+        HealthStatus::Healthy => "healthy",
+        HealthStatus::Degraded { reason: _ } => "degraded",
         HealthStatus::Unhealthy { reason: _ } => "unhealthy",
     }
 }
@@ -41,18 +40,17 @@ pub total fn status_string(s: val HealthStatus) -> String {
 /// Extract reason if present.
 pub total fn status_reason(s: val HealthStatus) -> Option[String] {
     match s {
-        HealthStatus::Healthy                  => None,
-        HealthStatus::Degraded { reason: r }  => Some(r),
+        HealthStatus::Healthy => None,
+        HealthStatus::Degraded { reason: r } => Some(r),
         HealthStatus::Unhealthy { reason: r } => Some(r),
     }
 }
 
 // ── Component Health ──────────────────────────────────────────────────────────
-
 /// Health status of a single component (database, cache, etc.).
 pub type ComponentHealth = struct {
-    name:       String,
-    status:     HealthStatus,
+    name: String,
+    status: HealthStatus,
     latency_ms: Option[Int],
 }
 
@@ -65,38 +63,33 @@ pub type ComponentHealth = struct {
 /// a `duration_between(Instant, Instant) -> Duration` builtin not yet available
 /// in std.time (tracked in #807).  Use `check_component_timed` (future) for
 /// latency recording once that builtin lands.
-pub total fn check_component(name: String, check: fn() -> Bool) -> ComponentHealth ! Clock {
+pub total fn check_component(
+    name: String,
+    check: fn() -> Bool,
+) -> ComponentHealth ! Clock {
     let _start: Instant = now();
     let ok: Bool = check();
-    ComponentHealth {
-        name:       name,
-        status:     if ok {
-            HealthStatus::Healthy
-        } else {
-            HealthStatus::Unhealthy { reason: "check failed" }
-        },
-        latency_ms: None,
-    }
+    ComponentHealth { name: name, status: if ok {
+        HealthStatus::Healthy
+    } else { HealthStatus::Unhealthy { reason: "check failed" } }, latency_ms: None }
 }
 
 // ── Health Report ─────────────────────────────────────────────────────────────
-
 /// Full health report with all components.
 pub type HealthReport = struct {
-    status:     HealthStatus,
+    status: HealthStatus,
     components: List[ComponentHealth],
-    timestamp:  String,
-    version:    String,
+    timestamp: String,
+    version: String,
 }
 
 /// Build a HealthReport with the current timestamp (ISO 8601 UTC).
-pub total fn make_report(status: HealthStatus, components: List[ComponentHealth], version: String) -> HealthReport ! Clock {
-    HealthReport {
-        status:     status,
-        components: components,
-        timestamp:  format_instant(now(), "%Y-%m-%dT%H:%M:%SZ"),
-        version:    version,
-    }
+pub total fn make_report(
+    status: HealthStatus,
+    components: List[ComponentHealth],
+    version: String,
+) -> HealthReport ! Clock {
+    HealthReport { status: status, components: components, timestamp: format_instant(now(), "%Y-%m-%dT%H:%M:%SZ"), version: version }
 }
 
 /// Convert health report to JSON string.
@@ -104,16 +97,10 @@ pub total fn health_to_json(report: val HealthReport) -> String {
     let components_json: String = components_to_json(report.components);
     let status_json: String = status_string(report.status);
     let reason_json: String = match status_reason(report.status) {
-        None    => "",
+        None => "",
         Some(r) => ",\"reason\":\"".concat(r).concat("\""),
     };
-
-    "{\"status\":\"".concat(status_json).concat("\"")
-        .concat(reason_json)
-        .concat(",\"timestamp\":\"").concat(report.timestamp).concat("\"")
-        .concat(",\"version\":\"").concat(report.version).concat("\"")
-        .concat(",\"components\":").concat(components_json)
-        .concat("}")
+    "{\"status\":\"".concat(status_json).concat("\"").concat(reason_json).concat(",\"timestamp\":\"").concat(report.timestamp).concat("\"").concat(",\"version\":\"").concat(report.version).concat("\"").concat(",\"components\":").concat(components_json).concat("}")
 }
 
 total fn components_to_json(components: List[ComponentHealth]) -> String {
@@ -122,9 +109,9 @@ total fn components_to_json(components: List[ComponentHealth]) -> String {
     for c in components {
         if first {
             acc = component_to_json(c);
-            first = false
+            first = false;
         } else {
-            acc = acc.concat(",").concat(component_to_json(c))
+            acc = acc.concat(",").concat(component_to_json(c));
         }
     }
     "[".concat(acc).concat("]")
@@ -132,33 +119,23 @@ total fn components_to_json(components: List[ComponentHealth]) -> String {
 
 total fn component_to_json(c: val ComponentHealth) -> String {
     let latency: String = match c.latency_ms {
-        None     => "",
+        None => "",
         Some(ms) => ",\"latency_ms\":".concat(ms.to_string()),
     };
     let reason: String = match status_reason(c.status) {
-        None    => "",
+        None => "",
         Some(r) => ",\"reason\":\"".concat(r).concat("\""),
     };
-
-    "{\"name\":\"".concat(c.name).concat("\"")
-        .concat(",\"status\":\"").concat(status_string(c.status)).concat("\"")
-        .concat(reason)
-        .concat(latency)
-        .concat("}")
+    "{\"name\":\"".concat(c.name).concat("\"").concat(",\"status\":\"").concat(status_string(c.status)).concat("\"").concat(reason).concat(latency).concat("}")
 }
 
 /// Convert health report to HTTP response.
 /// Returns 200 for Healthy/Degraded, 503 for Unhealthy.
 pub total fn health_to_response(report: val HealthReport) -> Response {
-    let status_code: Status = match report.status {
-        HealthStatus::Healthy                  => Status::Http200Ok,
-        HealthStatus::Degraded { reason: _ }  => Status::Http200Ok,
-        HealthStatus::Unhealthy { reason: _ } => Status::Http503ServiceUnavailable,
+    let status_code: HttpStatus = match report.status {
+        HealthStatus::Healthy => HttpStatus::Http200Ok,
+        HealthStatus::Degraded { reason: _ } => HttpStatus::Http200Ok,
+        HealthStatus::Unhealthy { reason: _ } => HttpStatus::Http503ServiceUnavailable,
     };
-
-    Response {
-        status:  status_code,
-        headers: {"Content-Type": "application/json"},
-        body:    health_to_json(report),
-    }
+    Response { status: status_code, headers: {"Content-Type": "application/json"}, body: health_to_json(report) }
 }

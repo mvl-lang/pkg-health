@@ -7,6 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.3.0] - 2026-06-20
+
+### Changed
+- Updated to pkg-http v0.3.0 — uses renamed `HttpStatus` instead of `Status`
+- Bumped `requires-mvl` to `>=0.205.0`
+- Added explicit `pkg-http` dependency in mvl.toml
+
 ## [0.2.0] - 2026-06-18
 
 ### Added

@@ -3,8 +3,8 @@
 
 [[package]]
 name = "github.com/mvl-lang/pkg-http"
-version = "0.2.0"
-hash = "sha256:e9299bccffefba5712e5ba769cf760d4f235ec07c58f41a948ecc60235ad14c3"
-commit = "cdde87ab5650d79b3d8fcfdbdaae3bd1706c7cca"
+version = "0.3.0"
+hash = "sha256:efe87211bb9409acba1b8cb446270f7998ecd0d9dd46c72966880edebc67ef83"
+commit = "ac6650535c6ff87e3c4e3fb6de7d300e1946bc82"
 git = "https://github.com/mvl-lang/pkg-http"
-license = "Apache-2.0"
+last-checked = 1781992210
