@@ -1,5 +1,5 @@
 # pkg/health — health check types and reporting
-.PHONY: help check test coverage prove assurance fmt lint version clean
+.PHONY: help install check test coverage prove assurance fmt lint version clean
 
 .DEFAULT_GOAL := help
 
@@ -9,10 +9,13 @@ DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-check: ## Type-check package source files
+install: ## Fetch and verify all dependencies from mvl.lock
+	$(MVL) install
+
+check: install ## Type-check package source files
 	$(MVL) check $(DIR)src/
 
-test: ## Run unit tests
+test: install ## Run unit tests
 	$(MVL) test $(DIR)src/
 
 coverage: ## Run tests with behavioral branch coverage report
