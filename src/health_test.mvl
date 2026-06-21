@@ -1,168 +1,36 @@
 // pkg.health tests — unit tests for health status types and JSON serialization.
 //
 // All test functions are pure (no effects).
-// Assurance note: 0 extern blocks.
-//
-// Type re-declarations: workaround for #96 (inter-package import in test context).
-// Keep in sync with health.mvl and pkg.http types.
-// ── Type re-declarations (workaround: #96) ────────────────────────────────────
-type HealthStatus = enum {
-    Healthy,
-    Degraded { reason: String },
-    Unhealthy { reason: String },
+use health::{HealthStatus, HealthReport, ComponentHealth,
+             health_status_string, health_status_reason,
+             health_to_json, health_to_response}
+
+use pkg.http.{Response, HttpStatus}
+
+// ── Tests: health_status_string ──────────────────────────────────────────────────────
+test fn health_status_string_healthy() -> Unit {
+    assert_eq(health_status_string(HealthStatus::Healthy), "healthy")
 }
 
-type ComponentHealth = struct {
-    name: String,
-    status: HealthStatus,
-    latency_ms: Option[Int],
+test fn health_status_string_degraded() -> Unit {
+    assert_eq(health_status_string(HealthStatus::Degraded { reason: "slow" }), "degraded")
 }
 
-type HealthReport = struct {
-    status: HealthStatus,
-    components: List[ComponentHealth],
-    timestamp: String,
-    version: String,
+test fn health_status_string_unhealthy() -> Unit {
+    assert_eq(health_status_string(HealthStatus::Unhealthy { reason: "down" }), "unhealthy")
 }
 
-type HttpStatus = enum {
-    Http200Ok,
-    Http503ServiceUnavailable,
+// ── Tests: health_status_reason ──────────────────────────────────────────────────────
+test fn health_status_reason_healthy_is_none() -> Unit {
+    assert_eq(health_status_reason(HealthStatus::Healthy), None)
 }
 
-type Response = struct {
-    status: HttpStatus,
-    headers: Map[String, String],
-    body: String,
+test fn health_status_reason_degraded_returns_reason() -> Unit {
+    assert_eq(health_status_reason(HealthStatus::Degraded { reason: "slow" }), Some("slow"))
 }
 
-// ── Mirrors of health.mvl helpers (re-declared for standalone testing) ────────
-fn status_string(s: val HealthStatus) -> String {
-    match s {
-        HealthStatus::Healthy => "healthy",
-        HealthStatus::Degraded { reason: _ } => "degraded",
-        HealthStatus::Unhealthy { reason: _ } => "unhealthy",
-    }
-}
-
-fn status_reason(s: val HealthStatus) -> Option[String] {
-    match s {
-        HealthStatus::Healthy => None,
-        HealthStatus::Degraded { reason: r } => Some(r),
-        HealthStatus::Unhealthy { reason: r } => Some(r),
-    }
-}
-
-fn component_to_json(c: val ComponentHealth) -> String {
-    let latency: String = match c.latency_ms {
-        None => "",
-        Some(ms) => ",\"latency_ms\":".concat(ms.to_string()),
-    };
-    let reason: String = match status_reason(c.status) {
-        None => "",
-        Some(r) => ",\"reason\":\"".concat(r).concat("\""),
-    };
-    "{\"name\":\"".concat(c.name).concat("\"").concat(",\"status\":\"").concat(status_string(c.status)).concat("\"").concat(reason).concat(latency).concat("}")
-}
-
-fn components_to_json(components: List[ComponentHealth]) -> String {
-    let acc: ref String = "";
-    let first: ref Bool = true;
-    for c in components {
-        if first {
-            acc = component_to_json(c);
-            first = false;
-        } else {
-            acc = acc.concat(",").concat(component_to_json(c));
-        }
-    }
-    "[".concat(acc).concat("]")
-}
-
-fn health_to_json(report: val HealthReport) -> String {
-    let components_json: String = components_to_json(report.components);
-    let status_json: String = status_string(report.status);
-    let reason_json: String = match status_reason(report.status) {
-        None => "",
-        Some(r) => ",\"reason\":\"".concat(r).concat("\""),
-    };
-    "{\"status\":\"".concat(status_json).concat("\"").concat(reason_json).concat(",\"timestamp\":\"").concat(report.timestamp).concat("\"").concat(",\"version\":\"").concat(report.version).concat("\"").concat(",\"components\":").concat(components_json).concat("}")
-}
-
-fn health_to_response(report: val HealthReport) -> Response {
-    let status_code: HttpStatus = match report.status {
-        HealthStatus::Healthy => Status::Http200Ok,
-        HealthStatus::Degraded { reason: _ } => Status::Http200Ok,
-        HealthStatus::Unhealthy { reason: _ } => Status::Http503ServiceUnavailable,
-    };
-    Response { status: status_code, headers: {"Content-Type": "application/json"}, body: health_to_json(report) }
-}
-
-// ── Tests: status_string ──────────────────────────────────────────────────────
-test fn status_string_healthy() -> Unit {
-    assert_eq(status_string(HealthStatus::Healthy), "healthy")
-}
-
-test fn status_string_degraded() -> Unit {
-    assert_eq(status_string(HealthStatus::Degraded { reason: "slow" }), "degraded")
-}
-
-test fn status_string_unhealthy() -> Unit {
-    assert_eq(status_string(HealthStatus::Unhealthy { reason: "down" }), "unhealthy")
-}
-
-// ── Tests: status_reason ──────────────────────────────────────────────────────
-test fn status_reason_healthy_is_none() -> Unit {
-    assert_eq(status_reason(HealthStatus::Healthy), None)
-}
-
-test fn status_reason_degraded_returns_reason() -> Unit {
-    assert_eq(status_reason(HealthStatus::Degraded { reason: "slow" }), Some("slow"))
-}
-
-test fn status_reason_unhealthy_returns_reason() -> Unit {
-    assert_eq(status_reason(HealthStatus::Unhealthy { reason: "db down" }), Some("db down"))
-}
-
-// ── Tests: component_to_json ──────────────────────────────────────────────────
-test fn component_to_json_healthy_no_latency() -> Unit {
-    let c: ComponentHealth = ComponentHealth { name: "cache", status: HealthStatus::Healthy, latency_ms: None };
-    assert_eq(component_to_json(c), "{\"name\":\"cache\",\"status\":\"healthy\"}")
-}
-
-test fn component_to_json_unhealthy_with_reason() -> Unit {
-    let c: ComponentHealth = ComponentHealth { name: "database", status: HealthStatus::Unhealthy { reason: "connection refused" }, latency_ms: None };
-    let json: String = component_to_json(c);
-    assert_eq(json, "{\"name\":\"database\",\"status\":\"unhealthy\",\"reason\":\"connection refused\"}")
-}
-
-test fn component_to_json_with_latency() -> Unit {
-    let c: ComponentHealth = ComponentHealth { name: "cache", status: HealthStatus::Healthy, latency_ms: Some(12) };
-    let json: String = component_to_json(c);
-    assert_eq(json, "{\"name\":\"cache\",\"status\":\"healthy\",\"latency_ms\":12}")
-}
-
-test fn component_to_json_degraded_with_reason_and_latency() -> Unit {
-    let c: ComponentHealth = ComponentHealth { name: "queue", status: HealthStatus::Degraded { reason: "high load" }, latency_ms: Some(250) };
-    let json: String = component_to_json(c);
-    assert_eq(json, "{\"name\":\"queue\",\"status\":\"degraded\",\"reason\":\"high load\",\"latency_ms\":250}")
-}
-
-// ── Tests: components_to_json ─────────────────────────────────────────────────
-test fn components_to_json_empty_list() -> Unit {
-    let cs: List[ComponentHealth] = [];
-    assert_eq(components_to_json(cs), "[]")
-}
-
-test fn components_to_json_single() -> Unit {
-    let cs: List[ComponentHealth] = [ComponentHealth { name: "db", status: HealthStatus::Healthy, latency_ms: None }];
-    assert_eq(components_to_json(cs), "[{\"name\":\"db\",\"status\":\"healthy\"}]")
-}
-
-test fn components_to_json_two() -> Unit {
-    let cs: List[ComponentHealth] = [ComponentHealth { name: "db", status: HealthStatus::Healthy, latency_ms: None }, ComponentHealth { name: "cache", status: HealthStatus::Unhealthy { reason: "timeout" }, latency_ms: None }];
-    let json: String = components_to_json(cs);
-    assert_eq(json, "[{\"name\":\"db\",\"status\":\"healthy\"},{\"name\":\"cache\",\"status\":\"unhealthy\",\"reason\":\"timeout\"}]")
+test fn health_status_reason_unhealthy_returns_reason() -> Unit {
+    assert_eq(health_status_reason(HealthStatus::Unhealthy { reason: "db down" }), Some("db down"))
 }
 
 // ── Tests: health_to_json ─────────────────────────────────────────────────────
@@ -182,6 +50,20 @@ test fn health_to_json_degraded_includes_reason() -> Unit {
     let report: HealthReport = HealthReport { status: HealthStatus::Degraded { reason: "elevated latency" }, components: [], timestamp: "2026-06-18T12:00:00Z", version: "1.2.0" };
     let json: String = health_to_json(report);
     assert_eq(json, "{\"status\":\"degraded\",\"reason\":\"elevated latency\",\"timestamp\":\"2026-06-18T12:00:00Z\",\"version\":\"1.2.0\",\"components\":[]}")
+}
+
+test fn health_to_json_with_component() -> Unit {
+    let comp: ComponentHealth = ComponentHealth { name: "db", status: HealthStatus::Healthy, latency_ms: None };
+    let report: HealthReport = HealthReport { status: HealthStatus::Healthy, components: [comp], timestamp: "2026-06-18T12:00:00Z", version: "1.0.0" };
+    let json: String = health_to_json(report);
+    assert_eq(json, "{\"status\":\"healthy\",\"timestamp\":\"2026-06-18T12:00:00Z\",\"version\":\"1.0.0\",\"components\":[{\"name\":\"db\",\"status\":\"healthy\"}]}")
+}
+
+test fn health_to_json_with_unhealthy_component() -> Unit {
+    let comp: ComponentHealth = ComponentHealth { name: "cache", status: HealthStatus::Unhealthy { reason: "timeout" }, latency_ms: None };
+    let report: HealthReport = HealthReport { status: HealthStatus::Healthy, components: [comp], timestamp: "2026-06-18T12:00:00Z", version: "1.0.0" };
+    let json: String = health_to_json(report);
+    assert_eq(json, "{\"status\":\"healthy\",\"timestamp\":\"2026-06-18T12:00:00Z\",\"version\":\"1.0.0\",\"components\":[{\"name\":\"cache\",\"status\":\"unhealthy\",\"reason\":\"timeout\"}]}")
 }
 
 // ── Tests: health_to_response ─────────────────────────────────────────────────

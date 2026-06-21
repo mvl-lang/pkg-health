@@ -7,6 +7,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.4.0] - 2026-06-21
+
+### Changed (BREAKING)
+- Renamed `status_string` → `health_status_string` and `status_reason` → `health_status_reason` to avoid name collisions with pkg-http (cross-package symbol resolution).
+- Bumped pkg-http dependency v0.3.0 → v0.4.0 (HttpMethod rename, raw HTTP only scope).
+
+### Fixed
+- Rewrote `health_test.mvl` to use proper `use` imports from the `health` module instead of the old #96 redeclaration workaround. All 16 tests now run against the real source code.
+
+### Migration
+- `pkg.health.status_string(...)` → `pkg.health.health_status_string(...)`
+- `pkg.health.status_reason(...)` → `pkg.health.health_status_reason(...)`
+
 ## [0.3.0] - 2026-06-20
 
 ### Changed

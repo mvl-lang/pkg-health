@@ -29,7 +29,7 @@ pub type HealthStatus = enum {
 }
 
 /// Convert status to string for JSON.
-pub total fn status_string(s: val HealthStatus) -> String {
+pub total fn health_status_string(s: val HealthStatus) -> String {
     match s {
         HealthStatus::Healthy => "healthy",
         HealthStatus::Degraded { reason: _ } => "degraded",
@@ -38,7 +38,7 @@ pub total fn status_string(s: val HealthStatus) -> String {
 }
 
 /// Extract reason if present.
-pub total fn status_reason(s: val HealthStatus) -> Option[String] {
+pub total fn health_status_reason(s: val HealthStatus) -> Option[String] {
     match s {
         HealthStatus::Healthy => None,
         HealthStatus::Degraded { reason: r } => Some(r),
@@ -95,8 +95,8 @@ pub total fn make_report(
 /// Convert health report to JSON string.
 pub total fn health_to_json(report: val HealthReport) -> String {
     let components_json: String = components_to_json(report.components);
-    let status_json: String = status_string(report.status);
-    let reason_json: String = match status_reason(report.status) {
+    let status_json: String = health_status_string(report.status);
+    let reason_json: String = match health_status_reason(report.status) {
         None => "",
         Some(r) => ",\"reason\":\"".concat(r).concat("\""),
     };
@@ -122,11 +122,11 @@ total fn component_to_json(c: val ComponentHealth) -> String {
         None => "",
         Some(ms) => ",\"latency_ms\":".concat(ms.to_string()),
     };
-    let reason: String = match status_reason(c.status) {
+    let reason: String = match health_status_reason(c.status) {
         None => "",
         Some(r) => ",\"reason\":\"".concat(r).concat("\""),
     };
-    "{\"name\":\"".concat(c.name).concat("\"").concat(",\"status\":\"").concat(status_string(c.status)).concat("\"").concat(reason).concat(latency).concat("}")
+    "{\"name\":\"".concat(c.name).concat("\"").concat(",\"status\":\"").concat(health_status_string(c.status)).concat("\"").concat(reason).concat(latency).concat("}")
 }
 
 /// Convert health report to HTTP response.
