@@ -7,6 +7,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.4.1] - 2026-06-22
+
+### Changed
+- Bumped pkg-http dependency v0.4.0 → v0.5.0 (pkg-http renamed `is_success` → `is_2xx`; pkg-health doesn't use that function, so no source changes).
+
 ## [0.4.0] - 2026-06-21
 
 ### Changed (BREAKING)
